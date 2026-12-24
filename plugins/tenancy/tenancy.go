@@ -666,7 +666,9 @@ type ContextsQuery struct {
 }
 
 // Contexts lists the contexts (organizations/teams) the authenticated user can
-// access, with hierarchy and resolved root organizationId.
+// access, with hierarchy and resolved root organizationId. The server builds the list from
+// reads capped at 100 rows by default and then filters it, so for users or organizations
+// with more memberships, grants or teams than that it may be incomplete at any length.
 func (s *permissionService) Contexts(ctx context.Context, q ContextsQuery) ([]AccessibleContext, error) {
 	v := url.Values{}
 	if q.StatementID != "" {

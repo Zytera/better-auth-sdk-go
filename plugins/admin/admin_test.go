@@ -147,3 +147,41 @@ func TestListUsers_UnknownShapeIsAnError(t *testing.T) {
 		t.Fatalf("want an internal error, got %+v %v", res, err)
 	}
 }
+
+func listUsersServer(t *testing.T, body string) (*admin.Plugin, *string) {
+	t.Helper()
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return admin.New(betterauth.NewClient(&betterauth.Config{BaseURL: srv.URL}, nil)), &query
+}
+
+// Real answer of Better Auth 1.7.30 when its database query fails: 200, no users.
+func TestListUsers_ServerQueryFailed(t *testing.T) {
+	for _, q := range []admin.ListUsersQuery{{}, {Limit: 10}, {Limit: 10, Offset: 5}} {
+		p, _ := listUsersServer(t, `{"users":[],"total":0}`)
+		if res, err := p.ListUsers(context.Background(), q); !betterauth.IsInternalError(err) {
+			t.Errorf("%+v: want an internal error, got %+v %v", q, res, err)
+		}
+	}
+}
+
+// Real answers of the same server when the query works and nothing matches.
+func TestListUsers_Empty(t *testing.T) {
+	for body, total := range map[string]int{
+		`{"users":[],"total":0,"limit":100}`:             0, // no match
+		`{"users":[],"total":1,"limit":100,"offset":50}`: 1, // past the end
+	} {
+		p, query := listUsersServer(t, body)
+		res, err := p.ListUsers(context.Background(), admin.ListUsersQuery{})
+		if err != nil || len(res.Users) != 0 || res.Total != total {
+			t.Errorf("%s: want an empty list, got %+v %v", body, res, err)
+		}
+		if *query != "limit=100" {
+			t.Errorf("want an explicit default limit, got %q", *query)
+		}
+	}
+}

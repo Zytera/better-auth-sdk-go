@@ -21,8 +21,11 @@ const (
 // means it did not paginate: Items is everything it returned, Offset is 0 and Total is
 // len(Items), so asking for the next offset returns the same rows again.
 //
-// Better Auth caps unpaginated reads at 100 rows by default and says nothing about it:
-// with Limit 0, a Total of 100 may be a truncated list.
+// With Limit 0 the list may also be incomplete, and nothing in it says so. Better Auth
+// caps unpaginated reads at 100 rows by default. Organization, team and member lists
+// filtered by permission are cut before filtering, so what is missing may be exactly what
+// the caller can see: any Total, even 0, can be short. In the other unpaginated lists
+// only a Total of 100 is suspicious.
 type List[T any] struct {
 	Items  []T `json:"items"`
 	Total  int `json:"total"`

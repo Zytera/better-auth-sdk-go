@@ -93,8 +93,15 @@ for. `Limit == 0` means it did not paginate: `Items` is all it returned, `Total`
 better-auth-tenancy 4.1.0 that is always the case for `Member.GetUserMemberships`,
 `Invitation.GetByIdentifier`, `Permission.ListGrants` and `Permission.ListDenies`, and
 for organization, team and member lists when the server configures
-`permissionFiltering`. Better Auth caps those reads at 100 rows by default without
-saying so, so a `Total` of 100 may be a truncated list.
+`permissionFiltering`.
+
+Lists that are not paginated may be incomplete, and nothing in the response says so,
+because Better Auth caps those reads at 100 rows by default:
+
+- **Filtered by permission** (organizations, teams and members with
+  `permissionFiltering`): the cut happens *before* filtering, so any `Total` can be
+  short, even 0. The same goes for `Permission.Contexts`.
+- **The rest:** only when exactly 100 rows come back.
 
 A response that is not a list is an error, never an empty list.
 

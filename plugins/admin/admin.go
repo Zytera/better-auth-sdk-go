@@ -63,15 +63,22 @@ type ListUsersQuery struct {
 	SearchField string
 }
 
-// ListUsers lists users. Pass a zero-value query for defaults.
+// defaultListLimit is what Better Auth applies when the request has no limit.
+const defaultListLimit = 100
+
+// ListUsers lists users. Pass a zero-value query for defaults: the first 100 users.
+// Total counts every match, so page with Offset until it is reached.
 //
-// Limit and Offset in the result are 0 when the query did not set them; the server then
-// returns at most 100 users, while Total counts them all.
+// When its database query fails, Better Auth still answers 200 with no users and a total
+// of 0. ListUsers returns that as an error.
 func (p *Plugin) ListUsers(ctx context.Context, query ListUsersQuery) (*ListUsersResult, error) {
-	v := url.Values{}
+	// Always sent: the server only echoes it when the query worked, see below.
+	limit := defaultListLimit
 	if query.Limit > 0 {
-		v.Set("limit", strconv.Itoa(query.Limit))
+		limit = query.Limit
 	}
+	v := url.Values{}
+	v.Set("limit", strconv.Itoa(limit))
 	if query.Offset > 0 {
 		v.Set("offset", strconv.Itoa(query.Offset))
 	}
@@ -81,14 +88,14 @@ func (p *Plugin) ListUsers(ctx context.Context, query ListUsersQuery) (*ListUser
 	if query.SearchField != "" {
 		v.Set("searchField", query.SearchField)
 	}
-	path := "/admin/list-users"
-	if len(v) > 0 {
-		path += "?" + v.Encode()
-	}
 
-	page, err := listresp.Get[betterauth.User](ctx, p.r, path, "users")
+	page, err := listresp.Get[betterauth.User](ctx, p.r, "/admin/list-users?"+v.Encode(), "users")
 	if err != nil {
 		return nil, err
+	}
+	if len(page.Items) == 0 && page.Limit == 0 && page.Offset == 0 {
+		return nil, betterauth.NewError(betterauth.ErrorTypeInternal,
+			"/admin/list-users failed on the server: it answered with no users and without the requested limit")
 	}
 	return &ListUsersResult{Users: page.Items, Total: page.Total, Limit: page.Limit, Offset: page.Offset}, nil
 }
