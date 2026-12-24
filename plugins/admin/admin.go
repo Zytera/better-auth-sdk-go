@@ -3,8 +3,11 @@ package admin
 
 import (
 	"context"
+	"net/url"
+	"strconv"
 
 	betterauth "github.com/Zytera/better-auth-sdk-go"
+	"github.com/Zytera/better-auth-sdk-go/internal/listresp"
 )
 
 // Plugin talks to the admin endpoints. Construct it with New(client).
@@ -60,27 +63,41 @@ type ListUsersQuery struct {
 	SearchField string
 }
 
-// ListUsers lists users. Pass a zero-value query for defaults.
+// defaultListLimit is what Better Auth applies when the request has no limit.
+const defaultListLimit = 100
+
+// ListUsers lists users. Pass a zero-value query for defaults: the first 100 users.
+// Total counts every match, so page with Offset until it is reached.
+//
+// When its database query fails, Better Auth still answers 200 with no users and a total
+// of 0. ListUsers returns that as an error.
 func (p *Plugin) ListUsers(ctx context.Context, query ListUsersQuery) (*ListUsersResult, error) {
-	body := map[string]interface{}{}
+	// Always sent: the server only echoes it when the query worked, see below.
+	limit := defaultListLimit
 	if query.Limit > 0 {
-		body["limit"] = query.Limit
+		limit = query.Limit
 	}
+	v := url.Values{}
+	v.Set("limit", strconv.Itoa(limit))
 	if query.Offset > 0 {
-		body["offset"] = query.Offset
+		v.Set("offset", strconv.Itoa(query.Offset))
 	}
 	if query.SearchValue != "" {
-		body["searchValue"] = query.SearchValue
+		v.Set("searchValue", query.SearchValue)
 	}
 	if query.SearchField != "" {
-		body["searchField"] = query.SearchField
+		v.Set("searchField", query.SearchField)
 	}
 
-	var out ListUsersResult
-	if err := p.r.Do(ctx, "POST", "/admin/list-users", body, &out); err != nil {
+	page, err := listresp.Get[betterauth.User](ctx, p.r, "/admin/list-users?"+v.Encode(), "users")
+	if err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if len(page.Items) == 0 && page.Limit == 0 && page.Offset == 0 {
+		return nil, betterauth.NewError(betterauth.ErrorTypeInternal,
+			"/admin/list-users failed on the server: it answered with no users and without the requested limit")
+	}
+	return &ListUsersResult{Users: page.Items, Total: page.Total, Limit: page.Limit, Offset: page.Offset}, nil
 }
 
 // SetRole sets a user's role.

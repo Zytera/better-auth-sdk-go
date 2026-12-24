@@ -37,6 +37,8 @@ better-auth-sdk-go/
 │   ├── middleware/         # HTTP middleware authenticating with the session plugin
 │   ├── admin_plugin/       # User administration
 │   └── complete/           # Tour across session, admin and tenancy
+├── internal/
+│   └── listresp/           # Decodes list responses (bare array or wrapped in an object)
 └── plugins/        # One package per server plugin
     ├── admin/
     │   ├── admin.go
@@ -201,7 +203,7 @@ The bearer plugin is not a separate package; enable it with `client.SetBearerTok
 ## Common gotchas
 
 - `Requester.Do` prepends `Config.BasePath` to the path you pass. Plugins must call `/session/verify`, not `/api/auth/session/verify`. Paths may include a query string; it is preserved when the final URL is built.
-- `Config.Debug` is wired to `log.Printf` and prints the method/URL before each request and the status code after the response.
+- `Config.Debug` is wired to `log.Printf` and prints the method/URL before each request and the status code after the response. The query is left out of these logs and of network errors: it carries emails and user ids.
 - `SetTimeout` updates the timeout on an internal copy of the HTTP client. If you pass a custom `Config.HTTPClient`, the original client is not mutated.
 - The root package intentionally does not contain high-level services like `client.Auth` or `client.User`; use the plugin packages instead.
 - The project currently has no root-level `Makefile`, `.golangci.yml`, or GitHub Actions workflow.

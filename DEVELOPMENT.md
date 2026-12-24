@@ -140,6 +140,9 @@ Every other plugin is used the exact same way: `pkg.New(client)`, then call.
   plugin-specific structs otherwise.
 - **Validate required inputs** before the request and return
   `betterauth.NewError(betterauth.ErrorTypeValidation, ...)`.
+- **Read lists with `internal/listresp`.** Servers answer them as a bare array or
+  wrapped in an object; `listresp.Get` takes both and turns anything else into an error
+  instead of an empty list. Test them with responses captured from a real server.
 - **Return errors as-is** — `Do` already produces typed `*betterauth.Error`s.
 - **Flag unverified routes.** If you can't confirm a path/payload against the
   server yet, leave a `// ponytail: route guessed — confirm against server`

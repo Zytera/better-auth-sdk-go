@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	betterauth "github.com/Zytera/better-auth-sdk-go"
@@ -41,11 +42,17 @@ func TestCreate(t *testing.T) {
 	}
 }
 
+// testdata/api_key_list.json is a verbatim response of Zytera/auth v0.12.0
+// (@better-auth/api-key 1.7.30) running locally on made-up data, for limit=10.
 func TestList(t *testing.T) {
+	captured, err := os.ReadFile("testdata/api_key_list.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var gotMethod, gotPath, gotQuery string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod, gotPath, gotQuery = r.Method, r.URL.Path, r.URL.RawQuery
-		w.Write([]byte(`{"apiKeys":[{"id":"k1"}],"total":1,"limit":10,"offset":5}`))
+		w.Write(captured)
 	}))
 	defer srv.Close()
 
@@ -62,8 +69,20 @@ func TestList(t *testing.T) {
 	if gotQuery != "limit=10&offset=5&sortBy=createdAt&sortDirection=desc" {
 		t.Fatalf("bad query: %s", gotQuery)
 	}
-	if res.Total != 1 || len(res.APIKeys) != 1 {
+	if res.Total != 1 || res.Limit != 10 || len(res.APIKeys) != 1 || res.APIKeys[0].Name != "sdk10" {
 		t.Fatalf("bad decode: %+v", res)
+	}
+}
+
+func TestList_UnknownShapeIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"items":[]}`))
+	}))
+	defer srv.Close()
+
+	p := apikey.New(betterauth.NewClient(&betterauth.Config{BaseURL: srv.URL}, nil))
+	if res, err := p.List(context.Background(), apikey.ListQuery{}); !betterauth.IsInternalError(err) {
+		t.Fatalf("want an internal error, got %+v %v", res, err)
 	}
 }
 

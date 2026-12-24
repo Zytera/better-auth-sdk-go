@@ -112,7 +112,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, result inter
 
 	req, err := http.NewRequestWithContext(ctx, method, fullURL, reqBody)
 	if err != nil {
-		return NewError(ErrorTypeInternal, fmt.Sprintf("failed to create request: %v", err))
+		return NewError(ErrorTypeInternal, fmt.Sprintf("failed to create request: %v", withoutQuery(err)))
 	}
 
 	// Set headers
@@ -133,12 +133,13 @@ func (c *Client) Do(ctx context.Context, method, path string, body, result inter
 	c.mu.RUnlock()
 
 	if c.config.Debug {
-		log.Printf("[betterauth] %s %s", method, fullURL)
+		log.Printf("[betterauth] %s %s", method, cutQuery(fullURL))
 	}
 
 	// Perform request
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
+		err = withoutQuery(err)
 		var netErr net.Error
 		if errors.As(err, &netErr) && netErr.Timeout() {
 			return WrapError(ErrorTypeTimeout, "request timed out", err)
@@ -151,7 +152,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, result inter
 	defer resp.Body.Close()
 
 	if c.config.Debug {
-		log.Printf("[betterauth] %d %s", resp.StatusCode, fullURL)
+		log.Printf("[betterauth] %d %s", resp.StatusCode, cutQuery(fullURL))
 	}
 
 	// Read response body
@@ -180,18 +181,39 @@ func (c *Client) Do(ctx context.Context, method, path string, body, result inter
 func (c *Client) buildURL(path string) (string, error) {
 	base, err := url.Parse(c.config.BaseURL)
 	if err != nil {
-		return "", NewError(ErrorTypeInternal, fmt.Sprintf("invalid base URL: %v", err))
+		return "", NewError(ErrorTypeInternal, fmt.Sprintf("invalid base URL: %v", withoutQuery(err)))
 	}
 
 	rel, err := url.Parse(strings.TrimPrefix(path, "/"))
 	if err != nil {
-		return "", NewError(ErrorTypeInternal, fmt.Sprintf("invalid path: %v", err))
+		return "", NewError(ErrorTypeInternal, fmt.Sprintf("invalid path: %v", withoutQuery(err)))
 	}
 
 	base = base.JoinPath(c.config.BasePath)
 	base = base.JoinPath(rel.Path)
 	base.RawQuery = rel.RawQuery
 	return base.String(), nil
+}
+
+// cutQuery drops the query of a URL. Queries carry emails and user ids, which must not
+// reach errors or logs.
+func cutQuery(rawURL string) string {
+	base, _, _ := strings.Cut(rawURL, "?")
+	return base
+}
+
+// withoutQuery returns err with the query removed from the URL that net/http and
+// net/url put in their errors. The cause is kept, so errors.Is and errors.As still work.
+func withoutQuery(err error) error {
+	urlErr, ok := err.(*url.Error)
+	if !ok {
+		return err
+	}
+	clean := *urlErr
+	clean.URL = cutQuery(clean.URL)
+	// A custom HTTPClient transport may itself fail with a *url.Error.
+	clean.Err = withoutQuery(clean.Err)
+	return &clean
 }
 
 // SetTimeout updates the timeout of the client's own HTTP client copy.
