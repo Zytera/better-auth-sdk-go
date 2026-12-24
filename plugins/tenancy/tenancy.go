@@ -13,6 +13,7 @@ import (
 	"time"
 
 	betterauth "github.com/Zytera/better-auth-sdk-go"
+	"github.com/Zytera/better-auth-sdk-go/internal/listresp"
 )
 
 const routePrefix = "/tenancy"
@@ -81,7 +82,8 @@ func (q ListQuery) values() url.Values {
 	return v
 }
 
-// ListQuery holds the pagination/ordering options shared by list endpoints.
+// ListQuery holds the pagination/ordering options shared by list endpoints. The server
+// decides whether to apply them: see List for how to tell.
 type ListQuery struct {
 	Limit          int
 	Offset         int
@@ -147,7 +149,7 @@ func (s *organizationService) Delete(ctx context.Context, id string) error {
 }
 
 func (s *organizationService) List(ctx context.Context, q ListQuery) (*List[Organization], error) {
-	return do[List[Organization]](s.r, ctx, "GET", withQuery(routePrefix+"/organization/list", q.values()), nil)
+	return list[Organization](ctx, s.r, withQuery(routePrefix+"/organization/list", q.values()))
 }
 
 // --- team --------------------------------------------------------------------
@@ -232,7 +234,7 @@ func (s *teamService) List(ctx context.Context, parentType ContextType, parentID
 	v := q.values()
 	v.Set("parentType", parentType)
 	v.Set("parentId", parentID)
-	return do[List[Team]](s.r, ctx, "GET", withQuery(routePrefix+"/team/list", v), nil)
+	return list[Team](ctx, s.r, withQuery(routePrefix+"/team/list", v))
 }
 
 // --- statement ---------------------------------------------------------------
@@ -280,7 +282,7 @@ func (s *statementService) List(ctx context.Context, category string, q ListQuer
 	if category != "" {
 		v.Set("category", category)
 	}
-	return do[List[Statement]](s.r, ctx, "GET", withQuery(routePrefix+"/statement/list", v), nil)
+	return list[Statement](ctx, s.r, withQuery(routePrefix+"/statement/list", v))
 }
 
 func (s *statementService) BatchCreate(ctx context.Context, statements []string) ([]Statement, error) {
@@ -366,7 +368,7 @@ func (s *roleService) List(ctx context.Context, contextType ContextType, context
 	if includeStatements {
 		v.Set("includeStatements", "true")
 	}
-	return do[List[Role]](s.r, ctx, "GET", withQuery(routePrefix+"/role/list", v), nil)
+	return list[Role](ctx, s.r, withQuery(routePrefix+"/role/list", v))
 }
 
 func (s *roleService) AddStatement(ctx context.Context, roleID, statementID string) error {
@@ -483,10 +485,14 @@ func (s *memberService) List(ctx context.Context, contextType ContextType, conte
 	v := q.values()
 	v.Set("contextType", contextType)
 	v.Set("contextId", contextID)
-	return do[List[Member]](s.r, ctx, "GET", withQuery(routePrefix+"/member/list", v), nil)
+	return list[Member](ctx, s.r, withQuery(routePrefix+"/member/list", v))
 }
 
 // GetUserMemberships lists a user's memberships. contextType is optional ("").
+//
+// better-auth-tenancy 4.1.0 ignores limit and offset here and answers with every
+// membership, up to the server's own cap (see List). Do not page with offset: each call
+// returns the same rows.
 func (s *memberService) GetUserMemberships(ctx context.Context, userID string, contextType ContextType, limit, offset int) (*List[Member], error) {
 	if err := requireString("userId", userID); err != nil {
 		return nil, err
@@ -502,7 +508,7 @@ func (s *memberService) GetUserMemberships(ctx context.Context, userID string, c
 	if offset > 0 {
 		v.Set("offset", strconv.Itoa(offset))
 	}
-	return do[List[Member]](s.r, ctx, "GET", withQuery(routePrefix+"/member/user/memberships", v), nil)
+	return list[Member](ctx, s.r, withQuery(routePrefix+"/member/user/memberships", v))
 }
 
 // Check reports whether the user is a member of the given context.
@@ -608,6 +614,8 @@ func (s *permissionService) Check(ctx context.Context, in CheckInput) (*CheckRes
 	return do[CheckResult](s.r, ctx, "POST", routePrefix+"/permission/check", in)
 }
 
+// ListGrants lists a user's explicit grants. better-auth-tenancy 4.1.0 ignores limit
+// and offset here, as in Member.GetUserMemberships.
 func (s *permissionService) ListGrants(ctx context.Context, userID string, limit, offset int) ([]PermissionGrant, error) {
 	if err := requireString("userId", userID); err != nil {
 		return nil, err
@@ -620,11 +628,15 @@ func (s *permissionService) ListGrants(ctx context.Context, userID string, limit
 	if offset > 0 {
 		v.Set("offset", strconv.Itoa(offset))
 	}
-	var out []PermissionGrant
-	err := s.r.Do(ctx, "GET", withQuery(routePrefix+"/permission/grants", v), nil, &out)
-	return out, err
+	page, err := list[PermissionGrant](ctx, s.r, withQuery(routePrefix+"/permission/grants", v))
+	if err != nil {
+		return nil, err
+	}
+	return page.Items, nil
 }
 
+// ListDenies lists a user's explicit denies. better-auth-tenancy 4.1.0 ignores limit
+// and offset here, as in Member.GetUserMemberships.
 func (s *permissionService) ListDenies(ctx context.Context, userID string, limit, offset int) ([]PermissionDeny, error) {
 	if err := requireString("userId", userID); err != nil {
 		return nil, err
@@ -637,9 +649,11 @@ func (s *permissionService) ListDenies(ctx context.Context, userID string, limit
 	if offset > 0 {
 		v.Set("offset", strconv.Itoa(offset))
 	}
-	var out []PermissionDeny
-	err := s.r.Do(ctx, "GET", withQuery(routePrefix+"/permission/denies", v), nil, &out)
-	return out, err
+	page, err := list[PermissionDeny](ctx, s.r, withQuery(routePrefix+"/permission/denies", v))
+	if err != nil {
+		return nil, err
+	}
+	return page.Items, nil
 }
 
 // ContextsQuery holds the optional filters for Permission.Contexts. All fields
@@ -667,11 +681,11 @@ func (s *permissionService) Contexts(ctx context.Context, q ContextsQuery) ([]Ac
 	if q.IncludeDescendants {
 		v.Set("includeDescendants", "true")
 	}
-	var out struct {
-		Contexts []AccessibleContext `json:"contexts"`
+	page, err := listresp.Get[AccessibleContext](ctx, s.r, withQuery(routePrefix+"/permission/contexts", v), "contexts")
+	if err != nil {
+		return nil, err
 	}
-	err := s.r.Do(ctx, "GET", withQuery(routePrefix+"/permission/contexts", v), nil, &out)
-	return out.Contexts, err
+	return page.Items, nil
 }
 
 func (s *permissionService) GrantBatch(ctx context.Context, grants []GrantInput) ([]PermissionGrant, error) {
@@ -770,9 +784,11 @@ func (s *invitationService) List(ctx context.Context, contextType ContextType, c
 	if status != "" {
 		v.Set("status", status)
 	}
-	return do[List[Invitation]](s.r, ctx, "GET", withQuery(routePrefix+"/invitation/list", v), nil)
+	return list[Invitation](ctx, s.r, withQuery(routePrefix+"/invitation/list", v))
 }
 
+// GetByIdentifier lists the invitations sent to an email, phone, etc. status is
+// optional (""). The endpoint has no pagination.
 func (s *invitationService) GetByIdentifier(ctx context.Context, identifier, status string) (*List[Invitation], error) {
 	if err := requireString("identifier", identifier); err != nil {
 		return nil, err
@@ -782,7 +798,7 @@ func (s *invitationService) GetByIdentifier(ctx context.Context, identifier, sta
 	if status != "" {
 		v.Set("status", status)
 	}
-	return do[List[Invitation]](s.r, ctx, "GET", withQuery(routePrefix+"/invitation/by-identifier", v), nil)
+	return list[Invitation](ctx, s.r, withQuery(routePrefix+"/invitation/by-identifier", v))
 }
 
 // CleanupExpired marks expired invitations. Server route is
@@ -790,6 +806,15 @@ func (s *invitationService) GetByIdentifier(ctx context.Context, identifier, sta
 // known mismatch; this uses the route the server actually registers).
 func (s *invitationService) CleanupExpired(ctx context.Context) error {
 	return s.r.Do(ctx, "POST", routePrefix+"/invitation/cleanup-expired", map[string]interface{}{}, nil)
+}
+
+// list performs the GET and decodes its list, whichever of its shapes the server used.
+func list[T any](ctx context.Context, r betterauth.Requester, path string) (*List[T], error) {
+	page, err := listresp.Get[T](ctx, r, path, "items")
+	if err != nil {
+		return nil, err
+	}
+	return &List[T]{Items: page.Items, Total: page.Total, Limit: page.Limit, Offset: page.Offset}, nil
 }
 
 // do performs the request and decodes the JSON body into *T, returning nil on error.

@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	betterauth "github.com/Zytera/better-auth-sdk-go"
+	"github.com/Zytera/better-auth-sdk-go/internal/listresp"
 )
 
 const routePrefix = "/api-key"
@@ -88,7 +89,11 @@ func (p *Plugin) List(ctx context.Context, q ListQuery) (*ListResult, error) {
 	if len(v) > 0 {
 		path += "?" + v.Encode()
 	}
-	return do[ListResult](p.r, ctx, "GET", path, nil)
+	page, err := listresp.Get[ApiKey](ctx, p.r, path, "apiKeys")
+	if err != nil {
+		return nil, err
+	}
+	return &ListResult{APIKeys: page.Items, Total: page.Total, Limit: page.Limit, Offset: page.Offset}, nil
 }
 
 // Verify checks a plaintext key (optionally against required permissions).

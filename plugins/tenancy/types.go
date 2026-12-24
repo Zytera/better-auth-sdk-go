@@ -14,7 +14,15 @@ const (
 	ContextTeam         ContextType = "team"
 )
 
-// List is the shape returned by the list endpoints: { items, total, limit, offset }.
+// List is the result of the list endpoints. The server answers some of them with
+// { items, total, limit, offset } and others with a bare array; both end up here.
+//
+// Limit and Offset are what the server says it applied, not what was asked for. Limit 0
+// means it did not paginate: Items is everything it returned, Offset is 0 and Total is
+// len(Items), so asking for the next offset returns the same rows again.
+//
+// Better Auth caps unpaginated reads at 100 rows by default and says nothing about it:
+// with Limit 0, a Total of 100 may be a truncated list.
 type List[T any] struct {
 	Items  []T `json:"items"`
 	Total  int `json:"total"`

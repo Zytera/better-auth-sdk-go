@@ -37,6 +37,8 @@ better-auth-sdk-go/
 │   ├── middleware/         # HTTP middleware authenticating with the session plugin
 │   ├── admin_plugin/       # User administration
 │   └── complete/           # Tour across session, admin and tenancy
+├── internal/
+│   └── listresp/           # Decodes list responses (bare array or wrapped in an object)
 └── plugins/        # One package per server plugin
     ├── admin/
     │   ├── admin.go

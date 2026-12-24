@@ -87,6 +87,17 @@ ok, _ := ten.Permission.Check(ctx, tenancy.CheckInput{
 List endpoints take a `tenancy.ListQuery{Limit, Offset, OrderBy, OrderDirection}`
 and return `*tenancy.List[T]` (`Items`, `Total`, `Limit`, `Offset`).
 
+`Limit` and `Offset` in the result are what the server applied, not what you asked
+for. `Limit == 0` means it did not paginate: `Items` is all it returned, `Total` is
+`len(Items)`, and asking for the next offset returns the same rows. With
+better-auth-tenancy 4.1.0 that is always the case for `Member.GetUserMemberships`,
+`Invitation.GetByIdentifier`, `Permission.ListGrants` and `Permission.ListDenies`, and
+for organization, team and member lists when the server configures
+`permissionFiltering`. Better Auth caps those reads at 100 rows by default without
+saying so, so a `Total` of 100 may be a truncated list.
+
+A response that is not a list is an error, never an empty list.
+
 ## Installation
 
 ```bash

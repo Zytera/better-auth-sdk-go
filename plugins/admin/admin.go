@@ -3,8 +3,11 @@ package admin
 
 import (
 	"context"
+	"net/url"
+	"strconv"
 
 	betterauth "github.com/Zytera/better-auth-sdk-go"
+	"github.com/Zytera/better-auth-sdk-go/internal/listresp"
 )
 
 // Plugin talks to the admin endpoints. Construct it with New(client).
@@ -61,26 +64,33 @@ type ListUsersQuery struct {
 }
 
 // ListUsers lists users. Pass a zero-value query for defaults.
+//
+// Limit and Offset in the result are 0 when the query did not set them; the server then
+// returns at most 100 users, while Total counts them all.
 func (p *Plugin) ListUsers(ctx context.Context, query ListUsersQuery) (*ListUsersResult, error) {
-	body := map[string]interface{}{}
+	v := url.Values{}
 	if query.Limit > 0 {
-		body["limit"] = query.Limit
+		v.Set("limit", strconv.Itoa(query.Limit))
 	}
 	if query.Offset > 0 {
-		body["offset"] = query.Offset
+		v.Set("offset", strconv.Itoa(query.Offset))
 	}
 	if query.SearchValue != "" {
-		body["searchValue"] = query.SearchValue
+		v.Set("searchValue", query.SearchValue)
 	}
 	if query.SearchField != "" {
-		body["searchField"] = query.SearchField
+		v.Set("searchField", query.SearchField)
+	}
+	path := "/admin/list-users"
+	if len(v) > 0 {
+		path += "?" + v.Encode()
 	}
 
-	var out ListUsersResult
-	if err := p.r.Do(ctx, "POST", "/admin/list-users", body, &out); err != nil {
+	page, err := listresp.Get[betterauth.User](ctx, p.r, path, "users")
+	if err != nil {
 		return nil, err
 	}
-	return &out, nil
+	return &ListUsersResult{Users: page.Items, Total: page.Total, Limit: page.Limit, Offset: page.Offset}, nil
 }
 
 // SetRole sets a user's role.
